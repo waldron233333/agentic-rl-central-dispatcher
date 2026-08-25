@@ -6,8 +6,14 @@
 # 主备方向，理由见 DEVLOG D0-P2-3）。reward 逻辑与 TRL 版共享同一份代码，
 # 切框架不切口径。
 #
-# ⚠️ 版本契约（继承 P1 review-R8）：flag 按 verl v0.7.1 的 ppo_trainer.yaml 核对。
-#    rollout.mode 合法值 sync/async；custom_reward_function 在 reward. 之下。
+# ⚠️ 版本契约（继承 P1 review-R8，2026-08-25 已对 v0.7.1 实物源码逐 flag 核对）：
+#    本脚本 32 个 flag 全部存在于 v0.7.1 的组合配置中（ppo_trainer.yaml +
+#    data/legacy_data + actor/dp_actor(+actor.yaml+optim/fsdp) + rollout + model/hf_model + reward）。
+#    注意点：
+#    - rollout.mode 合法值 sync/async（v0.7.1 默认 async）
+#    - ppo_micro_batch_size 已标记 [Deprecated] → 用 ppo_micro_batch_size_per_gpu
+#    - kl_loss_type 默认就是 low_var_kl（与我们显式传值一致）
+#    换版本前重跑一遍核对：解包 whl 后 flatten 各组件 yaml 对 key。
 #
 # 用法：
 #   bash scripts/train_grpo_verl.sh [MERGED_SFT_MODEL_DIR]
@@ -43,7 +49,7 @@ python -m verl.trainer.main_ppo \
     actor_rollout_ref.actor.optim.lr=1e-5 \
     actor_rollout_ref.actor.optim.lr_warmup_steps=0 \
     actor_rollout_ref.actor.ppo_mini_batch_size=8 \
-    actor_rollout_ref.actor.ppo_micro_batch_size=1 \
+    actor_rollout_ref.actor.ppo_micro_batch_size_per_gpu=1 \
     actor_rollout_ref.actor.use_kl_loss=True \
     actor_rollout_ref.actor.kl_loss_coef=0.01 \
     actor_rollout_ref.actor.kl_loss_type=low_var_kl \

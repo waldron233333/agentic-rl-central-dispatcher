@@ -490,3 +490,56 @@ pytest 27/27 · bash -n 三脚本语法通过 · 四图重出 · SFT 数据以�
 
 ---
 
+## 2026-08-25 · Day 0（终⁴）：verl / TRL 两条训练路径的「能跑通什么」实测
+
+> 用户问：verl 和 TRL 到底跑通没有？诚实回答并补齐证据链。
+
+### 📊 验证状态总表（本地 Mac 无 GPU 的边界内）
+
+| 路径 | 已验证 | 无法本地验证 |
+|:--|:--|:--|
+| **TRL 主线** | SFT/GRPO 脚本微型模型**真实运行通过**（loss 收敛、reward 函数真实触发、adapter 落盘、trainer_state.json 生成）| 4B 模型上的显存占用与收敛性 |
+| **verl 备份** | ① 数据链路真跑：200 条局面 parquet，三列约定正确；② reward 适配器单测过；③ **32 个 CLI flag 对 v0.7.1 实物源码逐个核对全通过** | GPU 上的 ray/vLLM/FSDP 启动 |
+
+### 🔍 verl flag 审计：对着实物源码核对，而不是对着文档记忆
+
+GitHub 不可达 → 改从清华 PyPI 镜像下载 `verl==0.7.1` 的 whl 解包审计。
+第一轮审计差点误判：直接 flatten `ppo_trainer.yaml` 只命中 9/32——
+**v0.7.1 改成了 hydra 组合式配置**，真正的 key 散在 8 个组件 yaml 里，
+由 defaults 段挂载到不同前缀（`data@data` / `actor@actor_rollout_ref.actor` /
+`optim@optim`…）。按挂载规则重组后：
+
+```
+32 flags 全部有效 ✅
+关键确认: rollout.mode 合法值 sync/async(默认async)
+         kl_loss_type 默认即 low_var_kl(与我们显式值一致)
+唯一弃用项: ppo_micro_batch_size [Deprecated] → 已改 ppo_micro_batch_size_per_gpu=1
+```
+
+方法论沉淀：**对迭代快的框架，「flag 存在性」必须对 whl 实物核对；
+且新版本可能重构配置组织方式（平铺→组合），审计工具要跟着配置哲学走。**
+P1 review-R8 当年只核对了 flag 名，这次连挂载结构一起核了——同一课的进阶版。
+
+### 🐛 附带两个 bash 教训（都是本次编辑自己埋的、当场抓住）
+
+1. 在续行命令中间插 `# 注释 \` —— bash 会把后续所有 flag 吞进注释，
+   `bash -n` 都拦不住语义损坏（语法上合法）。注释只能放命令外。
+   （已修复；这条和 R1 的 shell/python 作用域是同一主题：**多语言拼接处的
+   注释与变量都要格外小心**。）
+2. 编辑时 oldString 带上下文、newString 忘带 → 误删 `kl_loss_coef` 行。
+   grep 复查当场恢复。**改完必看 diff 是唯一可靠的防线。**
+
+### ✅ TRL 复跑证据（本轮新鲜输出）
+
+```
+sft_train --smoke-test --cpu : loss 11.95→11.88, adapter 保存 ✓
+grpo_train_trl --smoke-test --cpu:
+  rewards/trl_reward/mean=-1.008  frac_reward_zero_std=1（乱码组零梯度,符合预期）
+  Rollout体检: 样本4 JSON合规率0% 世界分-0.0033 格式分-1.0
+  outputs/grpo_model/checkpoint-2/trainer_state.json 生成 ✓
+  → visualize 训练曲线用真实冒烟数据绘制 ✓
+prepare_grpo_parquet: 200 局面入库, ground_truth={"seed":100} ✓
+```
+
+---
+
