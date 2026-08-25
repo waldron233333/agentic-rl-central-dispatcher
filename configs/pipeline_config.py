@@ -53,8 +53,16 @@ class DataConfig:
     days_in_month: int = 31
 
     # SFT 冷启动数据量（§6.4）：50 条 Greedy 轨迹。
-    # 注意实际训练样本数 = 轨迹数 × 每条步数（见 build_sft_data 的单轮化决策）
+    # 注意实际训练样本数 = 轨迹数 × 每步一条（见 build_sft_data 的单轮化决策）
     sft_trajectories: int = 50
+
+    # 💡 D0-P2-16 需求-运力配平（首次基线跑分暴露的问题）：
+    # 全 zone 的 λ 之和会被归一化到这个目标值（单位=单/分钟）。
+    # 为什么必须配平：Top10 热区真实高峰 λ 总量可达 1.7 单/分钟以上，
+    # 而 5 辆车 × 平均 12 分钟服务一圈 ≈ 0.35 单/分钟的运力上限——
+    # 不配平的话 95% 订单注定超时，reward 对动作几乎无区分度，GRPO 无从学起。
+    # 目标值取运力的 ~1.5 倍：适度供过于求，制造"挑单"的真实权衡。
+    target_demand_per_step: float = 0.5
 
 
 @dataclass
@@ -149,6 +157,9 @@ class RewardConfig:
     w_idle: float = 0.20
     w_complete: float = 0.15
     w_reject: float = 0.05
+    # ⚠️ 归一化常数必须与上面的权重一起看：norm_reject 的意思是「满负荷时
+    # 每步拒 2 单已算很多」。这些数字没有真理，训练不收敛时第一优先级就是回来调它们
+    norm_reject_per_step: float = 2.0
 
     invalid_json_penalty: float = -1.0   # 解析失败的强惩罚（§6.4：快速淘汰格式错误）
     missing_vehicle_penalty: float = 0.05  # JSON 合法但漏掉某辆车的扣分/车
