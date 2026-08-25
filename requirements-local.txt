@@ -1,0 +1,17 @@
+# 本地开发依赖（Mac / Apple Silicon）
+# ⚠️ 本仓库实际不建 venv —— 直接复用项目一的 .venv（见 DEVLOG D0-P2-2）。
+# 本文件仅作清单存档：如果将来要独立建环境，装以下 CPU 版即可。
+#
+#   python3 -m venv .venv && .venv/bin/pip install -r requirements-local.txt
+#
+torch>=2.0            # CPU 版即可：pip install torch --index-url https://download.pytorch.org/whl/cpu
+transformers>=4.48.0
+peft>=0.14.0
+trl>=0.15.0
+datasets
+pandas
+numpy
+pyarrow               # 读 NYC parquet
+matplotlib
+pytest
+accelerate

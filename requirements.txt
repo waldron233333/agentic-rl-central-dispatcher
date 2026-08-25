@@ -1,0 +1,13 @@
+# 服务器训练依赖（A800, python 3.10, CUDA 12.4）
+# torch 按 setup_server.sh 用 cu124 索引单独装（避免 pip 默认源装成 CPU 版）
+transformers>=4.48.0
+peft>=0.14.0
+trl>=0.15.0
+vllm>=0.8.0
+accelerate
+datasets
+pandas
+numpy
+pyarrow
+matplotlib
+tensorboard

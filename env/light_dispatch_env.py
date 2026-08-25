@@ -57,7 +57,8 @@ class LightDispatchEnv:
     def __init__(self, num_zones: Optional[int] = None,
                  num_vehicles: Optional[int] = None,
                  max_steps: Optional[int] = None,
-                 data_path: Optional[str] = None):
+                 data_path: Optional[str] = None,
+                 enable_shock: Optional[bool] = None):
         ecfg = cfg.DEFAULT_ENV
         self.num_zones = num_zones or ecfg.num_zones
         self.num_vehicles = num_vehicles or ecfg.num_vehicles
@@ -87,7 +88,9 @@ class LightDispatchEnv:
         assert self.distances.shape == (self.num_zones, self.num_zones), \
             f"距离矩阵形状 {self.distances.shape} 与 num_zones={self.num_zones} 不符"
 
-        # 需求冲击参数（鲁棒性测试 §7.2）：step>=shock_start 后 shock_zone 的 λ 翻倍
+        # 需求冲击参数（鲁棒性测试 §7.2）：默认关闭，evaluate.py --shock 打开
+        self.enable_shock = (enable_shock if enable_shock is not None
+                             else ecfg.enable_shock)
         self.shock_zone = ecfg.shock_zone
         self.shock_start_step = ecfg.shock_start_step
         self.shock_multiplier = ecfg.shock_multiplier
@@ -141,8 +144,9 @@ class LightDispatchEnv:
         lo, hi = cfg.DEFAULT_ENV.order_max_wait_range
         for z in range(self.num_zones):
             lam = self.order_rates.get(z, 0.3)
-            # 需求冲击：指定步之后某 zone 的 λ 翻倍（测试策略的动态适应能力）
-            if z == self.shock_zone and self.time_step >= self.shock_start_step:
+            # 需求冲击：开启时指定步之后某 zone 的 λ 翻倍（测策略的动态适应能力）
+            if (self.enable_shock and z == self.shock_zone
+                    and self.time_step >= self.shock_start_step):
                 lam *= self.shock_multiplier
             n = int(self.rng.poisson(lam))
             for _ in range(n):

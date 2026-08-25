@@ -92,9 +92,9 @@ bash scripts/download_models.sh                  # modelscope 拉 Qwen3-4B-Instr
 ## 5. 里程碑
 
 - [x] M0: 骨架 + 配置源 + DEVLOG 立项
-- [x] M1: 仿真环境 + 三基线 + reward（pytest 全绿）
-- [x] M2: 数据层（NYC 真实预处理 + 合成 fallback + SFT 构建）
+- [x] M1: 仿真环境 + 三基线 + reward（pytest 22/22，基线层级健康）
+- [x] M2: 数据层（NYC 真实预处理 + 合成 fallback + SFT 3000 条构建）
 - [x] M3: 训练脚本（SFT/GRPO TRL 主 + verl 备；CPU 冒烟通过）
-- [x] M4: 评估器 + 可视化（dummy/policy 后端本地链路全通）
-- [x] M5: 真实 NYC 数据端到端跑通（预处理→基线→SFT数据）
-- [ ] M6: 服务器实跑（等 GPU 到位，照 `docs/server_runbook.md` 执行）
+- [x] M4: 评估器 + 可视化（policy/model 双后端本地链路全通）
+- [ ] M5: 真实 NYC 数据端到端复跑（等手动下载的数据放入 data/raw/）
+- [ ] M6: 服务器实跑（照 `docs/server_runbook.md` 从上往下执行）

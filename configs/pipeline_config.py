@@ -79,7 +79,10 @@ class EnvConfig:
                                    #    订单 —— 观测与动作空间不一致是隐蔽 bug，这里修正
     order_max_wait_range: tuple = (3, 8)   # 订单最长等待分钟数 uniform[3,8)，含端点约定见 env
 
-    # 需求冲击测试（§7.2 鲁棒性）：指定 step 之后某 zone 的 lambda 翻倍
+    # 需求冲击测试（§7.2 鲁棒性）：指定 step 之后某 zone 的 lambda 翻倍。
+    # ⚠️ 默认关闭：冲击是"考卷外的加试题"，常开会让所有指标都带着应激偏差，
+    # 只在 evaluate.py --shock 时注入。
+    enable_shock: bool = False
     shock_zone: int = 0
     shock_start_step: int = 30
     shock_multiplier: float = 2.0
@@ -179,6 +182,15 @@ DEFAULT_MODEL = ModelConfig()
 DEFAULT_SFT = SFTConfig()
 DEFAULT_GRPO = GRPOConfig()
 DEFAULT_REWARD = RewardConfig()
+
+# ---------------------------------------------------------------------------
+# 训练/评测种子隔离（数据卫生，沿用 P1 D0-26 的泄漏教训）：
+# SFT/GRPO 只允许用 [offset, offset+n) 的局面；评估从 EVAL_SEED_OFFSET 起。
+# 两段相距足够远，即使环境参数微调也不会重叠。
+# ---------------------------------------------------------------------------
+SFT_SEED_OFFSET = 0
+GRPO_SEED_OFFSET = 100
+EVAL_SEED_OFFSET = 1000
 
 
 def ensure_dirs() -> None:

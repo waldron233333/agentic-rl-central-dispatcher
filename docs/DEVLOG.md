@@ -248,3 +248,86 @@ bit-exact 重放测试首版比对 `pending_orders`，step1 就分叉。排查�
 
 ---
 
+## 2026-08-25 · Day 0（终）：数据/SFT/GRPO/评估四层实现与冒烟实录
+
+> 本轮目标：全部剩余模块一次成型，本地 CPU 把每条链路真实跑通。
+> 最终状态：pytest **27/27 通过**；SFT 数据 3000 条生成；
+> SFT/GRPO 训练脚本微型模型冒烟通过；评估器 policy+model 双后端验证通过。
+
+### 💡 D0-P2-17 GRPO rollout 的最终形态与「rollout 体检」
+
+`training/grpo_train_trl.py` 落地「LLM 第一步 + Greedy 补齐」：
+reward = 世界分(episode 多目标) + 格式分(分级惩罚)。三个实现要点：
+
+1. **JSON 抢救**（`extract_json_span`）：取首个 `{` 到最后一个 `}`。
+   训练早期模型会输出 markdown 围栏、前后解释——一刀切判死会把
+   「格式基本对但啰嗦」和「完全乱写」混为一谈，浪费可用梯度。
+   抢救失败返回原文，交给环境按垃圾消化并计数。
+2. **Rollout 体检**：reward 闭包向全局 Counter 累计 JSON 合规率、
+   无效动作分类计数，train() 结束统一打印。GRPO 调参的第一依据就是这张表——
+   「reward 不涨」时先看是格式问题还是世界分问题。
+3. **verl 备份共享同一份 reward 逻辑**：`reward/verl_adapter.py` 只是签名转换，
+   内部直接调用 TRL 版的 `rollout_first_step_reward`。两个框架若各写一份
+   reward，「备份」就失去了口径一致性意义。
+
+### 🐛 D0-P2-18 GRPO 冒烟暴露的真相：全垃圾组内没有梯度（SFT 必要性实证）
+
+冒烟输出（微型随机模型）：
+
+```
+rewards/trl_reward/mean': '-0.9915', 'reward_std': '0',
+'frac_reward_zero_std': '1', 'loss': '0'
+===== Rollout 体检 ===== 样本数=4  JSON合规率=0.0%
+```
+
+链路完全符合设计：乱码 → 格式惩罚 -1 兜底；同组样本全是垃圾 → 环境状态
+未被改变 → Greedy 补齐的结局相同 → 组内 std=0 → 零优势 → loss=0。
+
+这**不是 bug，是 GRPO 的数学性质在报信**：组内没有差异就没有梯度。
+推论直指 SFT 冷启动的存在意义——把模型推进「部分输出合法 JSON」的区间，
+让组内出现好/坏分化，训练才有抓手。计划文档 §10「先跑 SFT-only 确保
+格式合规」这条风险对策在这里得到了第一手实证。
+
+### 💡 D0-P2-19 SFT 数据的动作分布观察：wait 占 78% 是否有害？
+
+`build_sft_data.log`：3000 样本中 wait 13332 / accept 1102 / move 566。
+直觉上担心模型学成"永远等待"。分析后接受现状：
+wait 占比高是**状态条件的自然结果**（5 辆车多数时间在途，在途车唯一合法
+动作就是 wait），模型学的是 P(action|state)，idle+有单状态下 accept 才是
+主流标签。真正的风险指标是 GRPO 阶段的 `unknown_order/vehicle_not_idle`
+计数——已进 rollout 体检，服务器实跑时回看。**记录在案，不预调。**
+
+### 💡 D0-P2-20 评估器的 TinySmokeEngine：把"链路对不对"再解耦一次
+
+evaluate.py 的 model 后端需要真实权重，但评估器自身的 bug 不该等到
+服务器上才发现。`--smoke` 用微型随机模型走完 chat模板→generate→JSON抢救→
+环境步进→六指标聚合整条管线。实测输出 `json%=0.00`（乱码模型的正确表现）、
+income≈129（Greedy 补齐兜底正常）——链路健康。
+
+### ✅ 本地验证最终状态
+
+```
+$ pytest tests/ -q                          # 27 passed
+$ python data/preprocess_nyc.py --synthetic # 合成参数(4km网格+配平λ)
+$ python baselines/run_baseline.py --episodes 20 --tag synthetic
+  greedy: income=116.03 done%=86.95 | random: 82.21/62.04 | fixed_zone: 64.38/45.91
+$ python data/build_sft_data.py             # 50轨迹→3000单轮样本
+$ python training/sft_train.py --smoke-test --cpu      # 8步, loss 11.95→11.88
+$ python training/grpo_train_trl.py --smoke-test --cpu # 2步, 体检表打印正常
+$ python evaluation/evaluate.py --backend policy --policy greedy --episodes 5
+$ python evaluation/evaluate.py --backend model --smoke
+$ python evaluation/visualize.py            # 三图出图, shock图按缺数据跳过
+```
+
+### 📋 遗留事项（等服务器）
+
+| # | 事项 | 触发时机 |
+|:--|:--|:--|
+| 1 | 真实 NYC parquet 到位 → preprocess_nyc.py 实跑替换合成参数 | 用户手动下载完成后 |
+| 2 | SFT 合规率 <85% 时加 epoch 或检查 chat template | §4 体检不达标 |
+| 3 | vLLM 批量推理提速（当前逐条 chat） | 百局级评估耗时成为瓶颈 |
+| 4 | LLM 后端加入热力图对比（现仅规则策略参考系） | GRPO 训练完成 |
+| 5 | num_generations=4 OOM 时降 2 并回填 configs.fallback | 训练首步 OOM |
+
+---
+
