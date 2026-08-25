@@ -1,0 +1,11 @@
+# python
+__pycache__/
+.venv/
+*.pyc
+
+# 数据与产物
+raw/
+outputs/
+logs/*.log
+wandb/
+.DS_Store
