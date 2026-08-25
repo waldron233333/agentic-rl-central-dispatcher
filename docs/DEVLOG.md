@@ -543,3 +543,38 @@ prepare_grpo_parquet: 200 局面入库, ground_truth={"seed":100} ✓
 
 ---
 
+## 2026-08-25 · Day 0（终⁵）：增量 review —— 文档命令与代码参数的一致性走查
+
+> 全面 review 之后代码又动了三处（verl 脚本两次手术、download_models 重写、
+> parquet 脚本新增），且「runbook 里的命令」从未被对照 argparse 定义逐条验过。
+> 增量走查四件事：py_compile 全仓 / 死引用扫描 / verl 脚本终态通读 / 
+> runbook+README 每条命令对 argparse。
+
+### 🔴 抓到的集成缺口：SFT 体检命令会当场崩
+
+runbook §4 让 SFT 完成后立刻跑
+`evaluate.py --backend model --model outputs/sft_model/final` 做格式体检。
+但 `outputs/sft_model/final` 是 **PEFT adapter 目录**（只有低秩增量），
+`HFEngine` 裸 `from_pretrained` 加载不了它——这条「训练完第一件事」的命令
+在服务器上必崩，而且崩在用户最没防备的节点。
+
+修复：HFEngine 检测 `adapter_config.json` → 自动读取其中的
+`base_model_name_or_path` 回退加载基座再挂 adapter（vllm 引擎无此能力，
+仍必须先 merge——两个引擎的能力差异在 runbook 里写明）。
+
+教训：**文档里的每条命令都该有"这个路径此刻是什么形态"的意识**——
+adapter 目录、合并目录、完整权重三种形态在这个 pipeline 里轮番出现，
+任何一处张冠李戴都是服务器上的深夜。
+
+### ✅ 其余走查结论
+
+```
+py_compile 全部 .py 通过 · 无 merge_lora.sh 类死引用 · verl 脚本终态通读干净
+runbook/README 全部命令的 flag 与 argparse 定义逐一比对通过
+种子隔离复核: SFT[0,50) GRPO[100,300) EVAL[1000,+) 三段零重叠
+shock 配对逻辑复核: eval_<tag>_shock.json ↔ eval_<tag>.json 命名闭环 ✓
+pytest 27/27
+```
+
+---
+

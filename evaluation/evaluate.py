@@ -46,17 +46,42 @@ from env.light_dispatch_env import LightDispatchEnv         # noqa: E402
 # ---------------------------------------------------------------------------
 
 class HFEngine:
-    """transformers generate 封装。慢但零依赖，CPU 冒烟和应急都能用。"""
+    """transformers generate 封装。慢但零依赖，CPU 冒烟和应急都能用。
+
+    🔧 增量 review 抓到的集成缺口：SFT/GRPO 保存的是 PEFT adapter 目录
+    （只有 ~100MB 低秩增量），裸 from_pretrained 加载不了它——而 runbook §4
+    的「SFT 后立即格式体检」恰恰要传 adapter 目录。修复：检测到
+    adapter_config.json 时自动读其中的 base_model_name_or_path 回退基座。
+    （vllm 引擎无此能力，仍必须先 merge_lora —— 差异写在 runbook。）"""
 
     def __init__(self, model_dir: str, max_new_tokens: int):
+        import json as _json
+        from pathlib import Path as _Path
+
         import torch
         from transformers import AutoModelForCausalLM, AutoTokenizer
+
         self.tok = AutoTokenizer.from_pretrained(model_dir, trust_remote_code=True)
-        self.model = AutoModelForCausalLM.from_pretrained(
-            model_dir, torch_dtype=torch.bfloat16 if torch.cuda.is_available()
-            else torch.float32,
-            device_map="auto" if torch.cuda.is_available() else "cpu",
-            trust_remote_code=True)
+
+        dtype = torch.bfloat16 if torch.cuda.is_available() else torch.float32
+        device_map = "auto" if torch.cuda.is_available() else "cpu"
+        adapter_cfg = _Path(model_dir) / "adapter_config.json"
+        if adapter_cfg.exists():
+            # adapter 目录：先加载它记录的基座，再挂增量
+            meta = _json.loads(adapter_cfg.read_text(encoding="utf-8"))
+            base = meta.get("base_model_name_or_path") \
+                or cfg.DEFAULT_MODEL.model_name_or_path
+            print(f"▶ 检测到 PEFT adapter，基座={base}")
+            base_model = AutoModelForCausalLM.from_pretrained(
+                base, torch_dtype=dtype, device_map=device_map,
+                trust_remote_code=True)
+            from peft import PeftModel
+            self.model = PeftModel.from_pretrained(base_model, model_dir)
+        else:
+            self.model = AutoModelForCausalLM.from_pretrained(
+                model_dir, torch_dtype=dtype, device_map=device_map,
+                trust_remote_code=True)
+        self.model.eval()
         self.max_new_tokens = max_new_tokens
 
     def complete(self, system: str, user: str) -> str:
