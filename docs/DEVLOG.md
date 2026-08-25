@@ -393,6 +393,14 @@ random:      income=44.30±31.86  done%=21.46
   `scripts/merge_lora.sh`，改为实际的 `python training/merge_lora.py ...`
   （提示语也是接口——指向不存在文件的提示比没有提示更糟）。
 
+### ⚠️ D0-P2-24 网络实录：push 阶段 GitHub 连接失败
+
+`git push` 报 `Error in the HTTP2 framing layer`；换 `http.version=HTTP/1.1`
+重试两次均挂起超时。commit 已安全落本地，待网络恢复后
+`git push origin main` 补推即可。这与用户最初"担心网络问题所以手动下载数据"
+的判断互相印证——**国内环境下所有出网操作都要有"本地已落盘、随时可重放"的兜底**：
+代码靠 git 本地提交，数据靠手动下载，模型走 modelscope。
+
 ### ✅ 真实数据端到端状态
 
 ```
