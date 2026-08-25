@@ -1,11 +1,30 @@
-# python
+# ===== Python =====
 __pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
 .venv/
-*.pyc
+venv/
 
-# 数据与产物
-raw/
-outputs/
+# ===== 训练产物（大文件不入库，本地保留）=====
+outputs/*
+!outputs/.gitkeep
 logs/*.log
 wandb/
+
+# ===== 数据集原始文件（体积大/用户手动下载，不入库；处理后的产物入库）=====
+data/raw/
+*.parquet
+
+# ===== IDE / 系统 =====
 .DS_Store
+.idea/
+.vscode/
+*.swp
+
+# ===== 测试缓存 =====
+.pytest_cache/
+.coverage
+htmlcov/
