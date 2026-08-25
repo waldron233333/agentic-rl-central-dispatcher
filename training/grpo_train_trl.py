@@ -193,7 +193,8 @@ def main() -> None:
           f"busy_vehicle={REWARD_STATS['vehicle_not_idle']} "
           f"抢单消解={REWARD_STATS['conflicts_resolved']}")
     print(f"✅ TRL-GRPO adapter: {args.output_dir / 'final'}")
-    print("下一步: bash scripts/merge_lora.sh 后跑 evaluation/evaluate.py")
+    print("下一步: python training/merge_lora.py --adapter "
+          f"{args.output_dir / 'final'} --tag grpo 后跑 evaluation/evaluate.py")
 
 
 if __name__ == "__main__":

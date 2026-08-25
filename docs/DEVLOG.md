@@ -331,3 +331,81 @@ $ python evaluation/visualize.py            # 三图出图, shock图按缺数据
 
 ---
 
+## 2026-08-25 · Day 0（终²）：真实 NYC 数据落地 —— 两次环境标定实录
+
+> 用户手动下载 `yellow_tripdata_2024-01.parquet`（实测 **48MB**——计划文档写
+> ~3GB，第四处文档数字失实，前有 OptiBench 605≠816 / SearchBench 笔误 /
+> 模型 ID 不存在）。真实数据一到位，立刻暴露了合成数据掩盖不住的问题。
+
+### ✅ D0-P2-22 真实数据预处理：数字与计划文档互相印证的部分
+
+```
+原始 2,964,624 行 → 清洗后 2,866,890（剔时长/距离/费用越界 97,734 条）
+Top10 zones: [237 UES-S, 161 MidtownCtr, 132 JFK, 236 UWS-S, 162 MidtownE,
+              230 TimesSq, 186 Broadway, 142 LincolnSq, 138 LGA, 239 MidtownE]
+覆盖率 39.7%（计划文档预估 ~40% ✓）   高峰小时 17:00（晚高峰 ✓）
+票价矩阵: UES→JFK $70.0 / UES→LGA $41.5（真实机场经济结构自动浮现）
+距离矩阵保留了最大 8min 的方向不对称（haversine 给不出的真实交通特征）
+```
+
+**这一段是"用真实数据造仿真参数"路线的回报**：所有数字不需要解释，
+面试官自己会认出 JFK 的 $70。
+
+### 🐛 D0-P2-23 标定第一课：完成率从 87% 崩到 29%，等待窗口不是真杠杆
+
+真实参数下的首轮基线：Greedy 完成率仅 **28.6%**（合成网格上是 87%）。
+
+诊断分两步，各用一个对照实验：
+
+1. **假设「max_wait 太短」→ 部分成立但非主因**。三档实测：
+   `(3,8)→33% / (4,12)→35% / (5,15)→39%`。窗口翻倍只救回 6 个点——
+   因为瓶颈根本不在这。
+2. **真凶是运力天花板**：~30 单/小时 ÷ (5 车 × 每单 20-40 分钟服务时长)
+   ≈ 结构性完成上限 40-50%。需求端才是正确杠杆，二档实测：
+
+```
+λ_total=0.50/min → done%=32.6（重度过饱和）
+λ_total=0.35/min → done%=47.8（中度稀缺，选单压力仍在）← 选定
+λ_total=0.25/min → done%=64.9（轻度稀缺，收入总量下滑、决策边际影响变小）
+```
+
+**最终标定**：`target_demand_per_step=0.5→0.35`，`order_max_wait_range=(3,8)→(4,12)`。
+标定后基线（50 episodes，`logs/baseline_nyc_real.log`）：
+
+```
+greedy:      income=87.13±30.71  done%=46.18  wait=5.23min  idle%=72.30
+fixed_zone:  income=72.22±34.66  done%=30.14
+random:      income=44.30±31.86  done%=21.46
+```
+
+层级拉开、差距显著 —— GRPO 的超越目标明确（先打 Greedy 的 $87/46%）。
+
+方法论沉淀：**环境"难度"不是一个旋钮而是一组耦合旋钮**
+（需求总量 × 等待窗口 × 运力 × 距离尺度），调参前先算运力天花板这个
+解析上界，再决定动哪个旋钮——盲试是浪费 episode。
+另一个值得记住的对照：**合成数据的"健康指标"会在真实数据面前全部重估**，
+所以 §10 风险表坚持的"先跑基线再训练"必须在真实参数下重新执行一遍，
+合成阶段的结论一个都不继承。
+
+### 📌 附带修正
+
+- grpo_train_trl.py 结尾提示语把 merge 步骤写成了不存在的
+  `scripts/merge_lora.sh`，改为实际的 `python training/merge_lora.py ...`
+  （提示语也是接口——指向不存在文件的提示比没有提示更糟）。
+
+### ✅ 真实数据端到端状态
+
+```
+$ python data/preprocess_nyc.py            # 真实参数入库(scale=0.0217)
+$ pytest tests/ -q                         # 27 passed
+$ python baselines/run_baseline.py --episodes 50 --tag nyc_real   # 上表
+$ python data/build_sft_data.py            # 3000 单轮样本(accept 506/move 270/wait 14224)
+$ python training/sft_train.py --smoke-test --cpu     # 通过
+$ python training/grpo_train_trl.py --smoke-test --cpu # 通过(体检表正常)
+$ python evaluation/visualize.py           # 图表以真实参数重建
+```
+
+剩余全部为服务器侧动作，见 `docs/server_runbook.md`。
+
+---
+

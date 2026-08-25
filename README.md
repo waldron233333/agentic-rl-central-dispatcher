@@ -96,5 +96,8 @@ bash scripts/download_models.sh                  # modelscope 拉 Qwen3-4B-Instr
 - [x] M2: 数据层（NYC 真实预处理 + 合成 fallback + SFT 3000 条构建）
 - [x] M3: 训练脚本（SFT/GRPO TRL 主 + verl 备；CPU 冒烟通过）
 - [x] M4: 评估器 + 可视化（policy/model 双后端本地链路全通）
-- [ ] M5: 真实 NYC 数据端到端复跑（等手动下载的数据放入 data/raw/）
+- [x] M5: 真实 NYC 数据端到端复跑（39.7% 覆盖率验证；两轮环境标定；Greedy $87/46% 基准）
 - [ ] M6: 服务器实跑（照 `docs/server_runbook.md` 从上往下执行）
+
+> 真实数据基准（50 episodes，待 GRPO 打破）：Greedy income $87.1 / 完成率 46.2%
+> ｜ Fixed-Zone $72.2 / 30.1% ｜ Random $44.3 / 21.5%
