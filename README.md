@@ -99,5 +99,5 @@ bash scripts/download_models.sh                  # modelscope 拉 Qwen3-4B-Instr
 - [x] M5: 真实 NYC 数据端到端复跑（39.7% 覆盖率验证；两轮环境标定；Greedy $87/46% 基准）
 - [ ] M6: 服务器实跑（照 `docs/server_runbook.md` 从上往下执行）
 
-> 真实数据基准（50 episodes，待 GRPO 打破）：Greedy income $87.1 / 完成率 46.2%
-> ｜ Fixed-Zone $72.2 / 30.1% ｜ Random $44.3 / 21.5%
+> 真实数据基准（50 episodes，待 GRPO 打破）：Greedy income $100.7 / 完成率 46.8%
+> ｜ Fixed-Zone $82.7 / 31.2% ｜ Random $60.0 / 24.7%

@@ -43,16 +43,23 @@ def _load_json(path: Path):
 # ---------------------------------------------------------------------------
 
 def plot_baseline_comparison() -> None:
-    """把 outputs/baseline_metrics_*.json 与 eval_model_*.json 汇成一张分组柱状图。"""
+    """把 outputs/baseline_metrics_*.json 与 eval_model*.json 汇成一张分组柱状图。
+    🔴 review 修正两处数据卫生问题：
+      ① 不同 tag（synthetic/nyc_real）的结果键名都是 greedy/random/fixed_zone，
+         直接合并会互相覆盖 —— 系列名必须带 tag；
+      ② eval_model_smoke_first_step.json 是链路冒烟的乱码模型结果，
+         混进正式对比图会把图毁掉 —— 按 'smoke' 关键字过滤。"""
     series = {}
     for f in sorted(cfg.OUTPUT_DIR.glob("baseline_metrics_*.json")):
         d = _load_json(f)
-        if d:
-            for pol, r in d["results"].items():
-                series[f"{pol}"] = r
+        if not d:
+            continue
+        tag = f.stem.replace("baseline_metrics_", "")
+        for pol, r in d["results"].items():
+            series[f"{pol}[{tag}]"] = r
     for f in sorted(cfg.OUTPUT_DIR.glob("eval_model*.json")):
         d = _load_json(f)
-        if d and "shock" in d and not d.get("shock"):
+        if d and not d.get("shock") and "smoke" not in f.stem:
             series[d.get("name", f.stem)] = d["results"]
     if len(series) < 2:
         print("⚠️ 对比数据不足（需要 ≥2 个后端的结果），跳过图1")
@@ -136,7 +143,9 @@ def plot_zone_heatmap(episodes: int = 10, seed_offset: int = 2000) -> None:
     from baselines.policies import get_policy
 
     def dwell(policy_name):
-        heat = np.zeros((5, cfg.DEFAULT_ENV.num_zones))
+        # 🔴 review 修正：车辆数从配置读，不再硬编码 5——改 EnvConfig 不用改这里
+        n_v = cfg.DEFAULT_ENV.num_vehicles
+        heat = np.zeros((n_v, cfg.DEFAULT_ENV.num_zones))
         policy = get_policy(policy_name)
         from baselines.policies import run_actions
         for s in range(episodes):

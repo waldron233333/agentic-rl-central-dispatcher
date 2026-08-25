@@ -11,20 +11,23 @@ set -euo pipefail
 MODEL_DIR="${MODEL_DIR:-/mnt/agents/models/Qwen3-4B-Instruct-2507}"
 echo "▶ 目标目录: $MODEL_DIR"
 
+# 🔴 review 抓到的 shell/python 变量作用域 bug：原写法把下载和拷贝拆成两个
+#    heredoc，第二个脚本里引用 `$snap` —— 但 snap 是第一个 python 进程的
+#    局部变量，shell 展开时为空 → 拷贝静默失败。合并成单进程根治。
+
 pip show modelscope >/dev/null 2>&1 || pip install -i https://pypi.tuna.tsinghua.edu.cn/simple modelscope
 
-python - "$MODEL_DIR" <<'EOF'
-import sys
+MODEL_DIR="$MODEL_DIR" python - <<'EOF'
+import os, shutil
+from pathlib import Path
 from modelscope import snapshot_download
-snap = snapshot_download("Qwen/Qwen3-4B-Instruct-2507")
-print("downloaded to:", snap)
-EOF
+from transformers import AutoTokenizer
 
-# 只拷训练需要的文件（snapshot 目录结构里排除训练用不到的大文件风险）
-mkdir -p "$MODEL_DIR"
-python - "$snap" "$MODEL_DIR" <<'EOF'
-import shutil, sys, pathlib
-src, dst = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+dst = Path(os.environ["MODEL_DIR"])
+dst.mkdir(parents=True, exist_ok=True)
+src = Path(snapshot_download("Qwen/Qwen3-4B-Instruct-2507"))
+print("downloaded to:", src)
+
 keep = {"*.json", "*.py", "*.txt", "*.jinja", "merges.txt", "vocab.json",
         "tokenizer*", "*.safetensors"}
 n = 0
@@ -36,12 +39,8 @@ for pat in keep:
             if not t.exists():
                 shutil.copy2(f, t); n += 1
 print(f"copied {n} files -> {dst}")
-EOF
 
-python - "$MODEL_DIR" <<'EOF'
-import sys
-from transformers import AutoTokenizer
-tok = AutoTokenizer.from_pretrained(sys.argv[1])
+tok = AutoTokenizer.from_pretrained(str(dst))
 print("tokenizer OK, vocab:", tok.vocab_size)
 EOF
 echo "✅ 模型就绪: $MODEL_DIR"

@@ -58,7 +58,8 @@ def greedy_policy(obs_text: str, env) -> Dict[str, str]:
             if oi in claimed:
                 continue
             d = int(env.distances[v["zone"]][o["pickup"]])
-            # 平手时取等待更久的单（列表已按 wait 降序，<= 保证前者优先）
+            # 平手时保持先见者优先：严格小于 ⇒ 后面等距的单不会顶掉前面的，
+            # 而列表已按 wait 降序，所以等距时自动偏向等待更久的单
             if d < best_dist:
                 best_dist, best_oi = d, oi
         if best_oi is not None:

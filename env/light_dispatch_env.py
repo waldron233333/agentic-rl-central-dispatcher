@@ -27,11 +27,27 @@ light_dispatch_env.py —— 轻量网约车调度仿真环境（Central Dispatc
 from __future__ import annotations
 
 import json
+from functools import lru_cache
 from typing import Any, Dict, List, Optional
 
 import numpy as np
 
 from configs import pipeline_config as cfg
+
+
+# ---------------------------------------------------------------------------
+# 仿真参数加载（带缓存）
+# ---------------------------------------------------------------------------
+
+@lru_cache(maxsize=4)
+def _load_sim_data(path: str) -> dict:
+    """⚡ review 补的性能修复：GRPO 的 reward 每次重放都要构造 env，
+    训练一步 = num_generations×batch 次构造 = 上千次磁盘读同一个 JSON。
+    参数文件在训练期间不可变，lru_cache 一层就够。
+    返回的 dict 被多个 env 共享——安全的前提是「只读不写」，
+    env 在 __init__ 里对它做的全是拷贝（np.array/新 dict）。"""
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
 
 
 # ---------------------------------------------------------------------------
@@ -68,8 +84,7 @@ class LightDispatchEnv:
         path = data_path or str(cfg.PROCESSED_DIR / "zone_rates.json")
         self.data_path = path                 # 留档：测试/日志需要重建同源环境
         try:
-            with open(path, encoding="utf-8") as f:
-                data = json.load(f)
+            data = _load_sim_data(path)
         except FileNotFoundError:
             # 数据还没生成？给一条可执行的报错而不是裸 traceback ——
             # 「报错信息要指向下一步动作」是最便宜的用户体验优化。
@@ -133,8 +148,19 @@ class LightDispatchEnv:
         self.loaded_distance = 0           # 载客行驶总里程（pickup→dropoff）
         self.action_stats_log: List[Dict[str, Any]] = []  # 每步动作解析诊断（JSON合规率的数据源）
 
-        # 开局先生成一批订单：否则第一步观测为空，LLM 只能干等，浪费一个决策点
-        self.pending_orders = self._generate_orders()
+        # 开局先生成一批订单：否则第一步观测为空，LLM 只能干等，浪费一个决策点。
+        # 💡 D0-P2-25 热身流：模拟 warmup_minutes 分钟的「历史需求」——
+        # 每模拟一分钟，队列全体等待+1、超时者淘汰。⚠️ 热身期的超时**不计入**
+        # rejected_orders：episode 的统计从调度器接手那一刻才开始（口径干净），
+        # 但它们仍留在 generated_orders 流水里（需求分析可见）。
+        for _ in range(cfg.DEFAULT_ENV.warmup_minutes):
+            self.pending_orders.extend(self._generate_orders())
+            survived = []
+            for o in self.pending_orders:
+                o["wait"] += 1
+                if o["wait"] < o["max_wait"]:
+                    survived.append(o)
+            self.pending_orders = survived
         return self._render_obs()
 
     def _generate_orders(self) -> List[Dict[str, Any]]:
@@ -143,7 +169,11 @@ class LightDispatchEnv:
         orders = []
         lo, hi = cfg.DEFAULT_ENV.order_max_wait_range
         for z in range(self.num_zones):
-            lam = self.order_rates.get(z, 0.3)
+            # 缺失 zone 的回退必须是 0（无数据=无需求）。🔴 review 修正：
+            # 曾写 0.3 —— 那是标定前（总预算≈3单/分）的陈旧数字；现在总预算
+            # 才 0.35 单/分，一个缺失 zone 回退 0.3 就能吃掉几乎全部预算，
+            # 且只在 JSON 缺 key 时触发，是最阴险的那类「配置不全才现形」的地雷。
+            lam = self.order_rates.get(z, 0.0)
             # 需求冲击：开启时指定步之后某 zone 的 λ 翻倍（测策略的动态适应能力）
             if (self.enable_shock and z == self.shock_zone
                     and self.time_step >= self.shock_start_step):

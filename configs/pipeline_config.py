@@ -88,6 +88,14 @@ class EnvConfig:
     # 远区单仍是需要权衡的诱惑（JFK $70 但 approach 40min+）。
     order_max_wait_range: tuple = (4, 12)
 
+    # 💡 D0-P2-25 热身订单流（review 发现的设计缺口）：
+    # λ 配平后单分钟期望只有 0.35 单 ⇒ 74% 的初始局面是空队列——
+    # 任务过度偏向「空载起步」，且 GRPO prompt 多样性塌缩。
+    # reset 时先模拟 N 分钟的到达+超时（淘汰不计入 episode 统计：
+    # 它们发生在开表之前），调度器接手时面对的是「继承的队列」，
+    # 既符合现实也让空载 reposition 与带队列调度两类决策都有覆盖。
+    warmup_minutes: int = 5
+
     # 需求冲击测试（§7.2 鲁棒性）：指定 step 之后某 zone 的 lambda 翻倍。
     # ⚠️ 默认关闭：冲击是"考卷外的加试题"，常开会让所有指标都带着应激偏差，
     # 只在 evaluate.py --shock 时注入。

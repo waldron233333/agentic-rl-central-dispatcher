@@ -172,9 +172,11 @@ def test_conflict_resolution_nearest_wins(synthetic_data_path):
     from env.light_dispatch_env import LightDispatchEnv
     env2 = LightDispatchEnv(data_path=str(synthetic_data_path))
     env2.reset(seed=9)
-    # 注入一个确定性的订单：pickup=zone0
+    # 注入一个确定性的订单：pickup=zone0。
+    # 🔧 热身流(D0-P2-25)之后 reset 自带带 wait 的队列——注入单必须给更高的
+    # wait 才能按「紧急度优先」排序稳定占据展示列表首位（测试要的是确定性）。
     injected = {"id": 999_001, "pickup": 0, "dropoff": 5, "fare": 20.0,
-                "wait": 0, "max_wait": 9}
+                "wait": 99, "max_wait": 109}
     env2.pending_orders.append(injected)
 
     o = env2.get_display_orders()[0]
