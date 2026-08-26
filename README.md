@@ -18,7 +18,7 @@ GRPO 试错学习动态调度策略。
 ┌────────────── 数据层 ──────────────┐
 │ NYC TLC 2024-01 (Top10 热点 zone)   │
 │ → 泊松到达率 λ(zone,hour)           │
-│ → 质心 haversine 距离矩阵            │
+│ → OD 行程时长中位数 → 距离矩阵(min)  │
 │ → OD 中位数费用矩阵                  │
 └──────────────┬─────────────────────┘
                ▼
@@ -96,8 +96,9 @@ bash scripts/download_models.sh                  # modelscope 拉 Qwen3-4B-Instr
 - [x] M2: 数据层（NYC 真实预处理 + 合成 fallback + SFT 3000 条构建）
 - [x] M3: 训练脚本（SFT/GRPO TRL 主 + verl 备；CPU 冒烟通过）
 - [x] M4: 评估器 + 可视化（policy/model 双后端本地链路全通）
-- [x] M5: 真实 NYC 数据端到端复跑（39.7% 覆盖率验证；两轮环境标定；Greedy $87/46% 基准）
+- [x] M5: 真实 NYC 数据端到端复跑（39.7% 覆盖率验证；两轮环境标定；基线基准见文末）
 - [ ] M6: 服务器实跑（照 `docs/server_runbook.md` 从上往下执行）
 
-> 真实数据基准（50 episodes，待 GRPO 打破）：Greedy income $100.7 / 完成率 46.8%
-> ｜ Fixed-Zone $82.7 / 31.2% ｜ Random $60.0 / 24.7%
+> 真实数据基准（50 episodes，seeds=[1000,1050) 评估段，待 GRPO 打破）：
+> Greedy income $101.5 / 完成率 44.1% ｜ Fixed-Zone $77.7 / 29.4% ｜ Random $65.5 / 27.5%
+> （review-fix 后基线与模型评估共用同一种子段，配对比较口径干净）

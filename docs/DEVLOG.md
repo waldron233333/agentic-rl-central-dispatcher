@@ -578,3 +578,57 @@ pytest 27/27
 
 ---
 
+## 2026-08-26 · Day 1：第三方全面 review —— 种子口径分裂与评估解码两处修复
+
+> 独立 review 轮（逐文件精读全部模块）。单测全绿的仓库里又抓出 1 个结果有效性
+> 级问题和 1 个可复现性问题，外加文档漂移若干。
+
+### 🔴 R5-1 基线基准与模型评估不在同一批考卷上（结果有效性级）
+
+`run_baseline.py` 用 `env.reset(seed=seed)`（seeds **[0,50)**），而 `evaluate.py`
+的模型评估用 `EVAL_SEED_OFFSET + seed`（**[1000,1050)**）。三重后果：
+
+1. README 里「GRPO 要打破的」Greedy $100.7/46.8% 是 seeds 0..49 上的数字，
+   模型评估却在 seeds 1000..1049 上跑 —— 收入 episode 间标准差 ±$30，
+   跨种子比较「收入高 x%」的结论被场景差异污染；
+2. 更糟的是 seeds [0,50) 恰好与 SFT 轨迹的训练局面重叠 —— 基线在
+   「给老师做过的题」上自测，数字有偏高的嫌疑；
+3. D0-P2-13 写的「对照实验的唯一变量必须是策略本身」在种子维度上失守了。
+
+**修复**：run_baseline.py 统一到 `EVAL_SEED_OFFSET` 段，基线全部重跑。
+新基准（50 eps，seeds=[1000,1050)）：
+
+```
+greedy:      income=101.49±38.04  done%=44.05  wait=5.48min  idle%=69.0
+fixed_zone:  income= 77.72±28.28  done%=29.43
+random:      income= 65.51±30.81  done%=27.51
+```
+
+层级不变（Greedy > Fixed-Zone > Random），README 基准行已同步刷新；
+交叉验证：evaluate.py --backend policy greedy 3 局 $98.5/51.1%，量级吻合。
+
+方法论沉淀：**「同一种子段」和「同一环境版本」一样是对照实验的前置条件——
+种子漂移不会让任何东西报错，只会让结论悄悄失效。**
+
+### 🟡 R5-2 评估解码温度与训练探索温度耦合
+
+HFEngine/VllmEngine 此前直接复用 `cfg.DEFAULT_GRPO.temperature=0.7` 采样。
+评估要的是「同一 checkpoint 重评 bit 级一致」+ 配对比较不被采样噪声放大
+（P1 评估器就是贪心口径）。修复：新增 `--temperature`（默认 0=贪心），
+两个引擎按温度分支；训练期探索温度仍在 configs.GRPOConfig，口径独立。
+
+### 📝 附带修正
+
+- README pipeline 图仍写「质心 haversine 距离矩阵」——实现早在 D0-P2-14
+  就改成了 OD 行程时长中位数。图是给人看的第一印象，漂移的图比没有图更糟。
+
+### ✅ 修复后状态
+
+```
+pytest 27/27 · bash -n 通过 · py_compile 通过
+baseline_metrics_{nyc_real,synthetic}.json 以评估段种子重出
+figures/ 四图重建 · README 基准行更新
+```
+
+---
+

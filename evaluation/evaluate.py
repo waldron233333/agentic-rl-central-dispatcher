@@ -54,7 +54,8 @@ class HFEngine:
     adapter_config.json 时自动读其中的 base_model_name_or_path 回退基座。
     （vllm 引擎无此能力，仍必须先 merge_lora —— 差异写在 runbook。）"""
 
-    def __init__(self, model_dir: str, max_new_tokens: int):
+    def __init__(self, model_dir: str, max_new_tokens: int,
+                 temperature: float = 0.0):
         import json as _json
         from pathlib import Path as _Path
 
@@ -62,6 +63,7 @@ class HFEngine:
         from transformers import AutoModelForCausalLM, AutoTokenizer
 
         self.tok = AutoTokenizer.from_pretrained(model_dir, trust_remote_code=True)
+        self.temperature = temperature
 
         dtype = torch.bfloat16 if torch.cuda.is_available() else torch.float32
         device_map = "auto" if torch.cuda.is_available() else "cpu"
@@ -90,11 +92,17 @@ class HFEngine:
              {"role": "user", "content": user}],
             tokenize=False, add_generation_prompt=True)
         ids = self.tok(prompt, return_tensors="pt").to(self.model.device)
-        out = self.model.generate(
-            **ids, max_new_tokens=self.max_new_tokens,
-            do_sample=True, temperature=cfg.DEFAULT_GRPO.temperature,
-            top_p=cfg.DEFAULT_GRPO.top_p,
-            pad_token_id=self.tok.pad_token_id or self.tok.eos_token_id)
+        # 🔧 review-fix：评估解码与训练解耦——默认贪心(temperature=0)保证
+        # 「同一 checkpoint 重评结果 bit 级一致」，且与基线的配对比较不被
+        # 采样噪声放大（P1 评估器同款口径）。要研究策略随机性再显式调温。
+        gen_kwargs = {"max_new_tokens": self.max_new_tokens,
+                      "pad_token_id": self.tok.pad_token_id or self.tok.eos_token_id}
+        if self.temperature <= 0:
+            out = self.model.generate(**ids, do_sample=False, **gen_kwargs)
+        else:
+            out = self.model.generate(**ids, do_sample=True,
+                                      temperature=self.temperature,
+                                      top_p=cfg.DEFAULT_GRPO.top_p, **gen_kwargs)
         return self.tok.decode(out[0][ids["input_ids"].shape[1]:],
                                skip_special_tokens=True)
 
@@ -102,13 +110,15 @@ class HFEngine:
 class VllmEngine:
     """vLLM 引擎：A800 上跑批量评估的正式引擎（~10x 于 HF）。"""
 
-    def __init__(self, model_dir: str, max_new_tokens: int):
+    def __init__(self, model_dir: str, max_new_tokens: int,
+                 temperature: float = 0.0):
         from vllm import LLM, SamplingParams
         self.llm = LLM(model=model_dir, gpu_memory_utilization=0.6,
                        max_model_len=4096)
+        # temperature=0 → vLLM 贪心解码（top_p 失效），评估可复现
         self.sp = SamplingParams(
-            temperature=cfg.DEFAULT_GRPO.temperature,
-            top_p=cfg.DEFAULT_GRPO.top_p,
+            temperature=max(temperature, 0.0),
+            top_p=cfg.DEFAULT_GRPO.top_p if temperature > 0 else 1.0,
             max_tokens=max_new_tokens)
 
     def complete(self, system: str, user: str) -> str:
@@ -152,11 +162,11 @@ class TinySmokeEngine:
                                skip_special_tokens=True)
 
 
-def make_model_engine(engine: str, model_dir: str):
+def make_model_engine(engine: str, model_dir: str, temperature: float = 0.0):
     max_tok = cfg.DEFAULT_MODEL.max_completion_length
     if engine == "vllm":
-        return VllmEngine(model_dir, max_tok), SYSTEM_PROMPT
-    return HFEngine(model_dir, max_tok), SYSTEM_PROMPT
+        return VllmEngine(model_dir, max_tok, temperature), SYSTEM_PROMPT
+    return HFEngine(model_dir, max_tok, temperature), SYSTEM_PROMPT
 
 
 # ---------------------------------------------------------------------------
@@ -228,6 +238,9 @@ def main() -> None:
     ap.add_argument("--rollout-mode", choices=["full", "first_step"],
                     default="full", help="仅 model 后端有效")
     ap.add_argument("--episodes", type=int, default=20)
+    ap.add_argument("--temperature", type=float, default=0.0,
+                    help="评估解码温度：默认 0=贪心(可复现，配对比较无采样噪声)；"
+                         "训练期的探索温度在 configs.GRPOConfig，两者口径独立")
     ap.add_argument("--shock", action="store_true", help="注入需求冲击")
     ap.add_argument("--smoke", action="store_true",
                     help="微型随机模型验证链路（无需GPU/权重）")
@@ -246,7 +259,7 @@ def main() -> None:
         args.episodes = min(args.episodes, 2)
     else:
         assert args.model, "--backend model 需要 --model 目录"
-        engine, sp = make_model_engine(args.engine, args.model)
+        engine, sp = make_model_engine(args.engine, args.model, args.temperature)
         backend = {"kind": "model", "engine": engine, "system": sp}
         name = f"model_{Path(args.model).name}_{args.rollout_mode}"
     tag = args.tag or name

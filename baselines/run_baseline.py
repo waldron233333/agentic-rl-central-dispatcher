@@ -3,8 +3,9 @@
 run_baseline.py —— 三基线批量跑分（§7.2 Baseline对比 的落地）
 =============================================================
 
-跑什么：Greedy / Random / Fixed-Zone 各跑 N 个 episode（seeds=0..N-1），
-聚合六指标的均值±标准差，存 JSON + 打表。
+跑什么：Greedy / Random / Fixed-Zone 各跑 N 个 episode（seeds=[EVAL_SEED_OFFSET, EVAL_SEED_OFFSET+N)，
+聚合六指标的均值±标准差，存 JSON + 打表。种子段与 evaluate.py 的模型评估完全一致 ——
+「model vs Greedy」必须是同一批局面上的配对比较（review-fix，见 DEVLOG）。
 
 为什么值得单独一个脚本：
   1) 基线数字是 GRPO 成效的「分母」——训练完说"收入比 Greedy 高 x%"，
@@ -39,7 +40,11 @@ def evaluate_policy(name: str, episodes: int) -> dict:
     per_episode = []
     for seed in range(episodes):
         env = LightDispatchEnv()
-        env.reset(seed=seed)          # 同一批 seeds 给所有策略（公平性核心）
+        # 🔴 review-fix：原写 seed=seed（[0,N) 段），而 evaluate.py 的模型评估
+        #    用 [EVAL_SEED_OFFSET, ...) 段 —— 两边不在同一批考卷上，跨种子比
+        #    "收入高 x%" 会被 episode 间方差(±$30)污染；且旧段与 SFT 轨迹的
+        #    种子重叠，基线数字有"在训练局面上自测"的嫌疑。统一到评估段。
+        env.reset(seed=cfg.EVAL_SEED_OFFSET + seed)
         run_actions(env, policy)
         m = env.get_metrics()
         # JSON 合规率对基线无意义（它们天然输出合法 JSON），置 None 以示区分
